@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#10152b">
+<title>Neon Dodge — HTML5 Arcade Game</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#0b1020;color:#fff;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;touch-action:none}
+body{display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 10%,#26366b 0,#10152b 45%,#080b17 100%)}
+.game{width:min(100vw,520px);height:min(100dvh,850px);position:relative;display:flex;flex-direction:column;padding:14px;gap:10px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.brand{font-weight:900;letter-spacing:1.5px;font-size:clamp(18px,5vw,24px);color:#8df7ff;text-shadow:0 0 18px #27d9ff}
+.pill{background:#1b2444;border:1px solid #3b4d83;border-radius:999px;padding:7px 12px;font-size:13px;color:#dce7ff}
+.stats{display:flex;gap:8px}.stat{flex:1;text-align:center;background:#151e3b;border:1px solid #2c3b68;border-radius:12px;padding:8px}.stat small{display:block;color:#9eafd8;font-size:10px;letter-spacing:1px}.stat b{font-size:20px}
+canvas{width:100%;flex:1;min-height:0;border:1px solid #354879;border-radius:18px;background:linear-gradient(#111b39,#0c1228);box-shadow:0 12px 40px #0008;display:block}
+.hint{text-align:center;color:#aab8dc;font-size:12px}
+.overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;background:#080d1dcc;border-radius:18px}
+.panel{width:min(100%,340px);text-align:center;padding:24px 20px;border:1px solid #4b65a7;border-radius:20px;background:linear-gradient(145deg,#202d56,#111a35);box-shadow:0 15px 50px #0009}
+.panel h1{margin:0 0 8px;font-size:30px;color:#8df7ff}.panel p{color:#c2cdec;line-height:1.5;font-size:14px}
+button{border:0;border-radius:12px;padding:13px 22px;background:linear-gradient(90deg,#00c9e8,#7c5cff);color:#071126;font-weight:900;font-size:16px;cursor:pointer;box-shadow:0 5px 20px #00c9e855}
+button:active{transform:scale(.97)}
+.hidden{display:none}
+</style>
+</head>
+<body>
+<div class="game">
+  <div class="top"><div class="brand">✦ NEON DODGE</div><div class="pill">HTML5 ARCADE · 01</div></div>
+  <div class="stats">
+    <div class="stat"><small>SCORE</small><b id="score">0</b></div>
+    <div class="stat"><small>BEST</small><b id="best">0</b></div>
+    <div class="stat"><small>LEVEL</small><b id="level">1</b></div>
+  </div>
+  <canvas id="game" aria-label="Neon Dodge game area"></canvas>
+  <div class="hint">Move with ← → or A / D · On phone, drag your finger</div>
+  <div class="overlay" id="overlay">
+    <div class="panel">
+      <h1 id="title">NEON DODGE</h1>
+      <p id="message">Dodge the falling neon blocks. Survive as long as you can and beat your best score!</p>
+      <button id="start">PLAY NOW</button>
+    </div>
+  </div>
+</div>
+<script>
+(() => {
+ const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+ const scoreEl=document.getElementById('score'),bestEl=document.getElementById('best'),levelEl=document.getElementById('level');
+ const overlay=document.getElementById('overlay'),titleEl=document.getElementById('title'),messageEl=document.getElementById('message'),startBtn=document.getElementById('start');
+ let W=0,H=0,dpr=1,running=false,score=0,best=Number(localStorage.getItem('neonDodgeBest')||0),level=1,last=0,spawn=0,obstacles=[],particles=[],keys={},player={x:0,y:0,w:34,h:42,targetX:0};
+ bestEl.textContent=best;
+ function resize(){
+   const r=canvas.getBoundingClientRect();dpr=Math.min(devicePixelRatio||1,2);W=r.width;H=r.height;
+   canvas.width=Math.round(W*dpr);canvas.height=Math.round(H*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);
+   player.y=H-68;player.x=Math.min(Math.max(player.x||W/2,22),W-22);player.targetX=player.x;
+ }
+ new ResizeObserver(resize).observe(canvas);resize();
+ function reset(){score=0;level=1;spawn=0;obstacles=[];particles=[];player.x=W/2;player.targetX=W/2;scoreEl.textContent='0';levelEl.textContent='1';}
+ function start(){reset();running=true;overlay.classList.add('hidden');last=performance.now();requestAnimationFrame(loop);}
+ startBtn.addEventListener('click',start);
+ function end(){running=false;if(score>best){best=score;localStorage.setItem('neonDodgeBest',best);bestEl.textContent=best;}
+   titleEl.textContent='GAME OVER';messageEl.textContent=`You scored ${score}. Best score: ${best}. Ready for another run?`;startBtn.textContent='PLAY AGAIN';overlay.classList.remove('hidden');}
+ function pointer(e){const r=canvas.getBoundingClientRect();player.targetX=Math.max(18,Math.min(W-18,e.clientX-r.left));}
+ canvas.addEventListener('pointerdown',e=>{pointer(e);canvas.setPointerCapture(e.pointerId);});
+ canvas.addEventListener('pointermove',e=>{if(e.buttons||e.pointerType==='touch')pointer(e);});
+ window.addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(['ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault();});
+ window.addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+ function rounded(x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill();}
+ function spawnObstacle(){
+   const size=22+Math.random()*28;
+   obstacles.push({x:10+Math.random()*(W-size-20),y:-size,w:size,h:size,speed:180+level*22+Math.random()*90,hue:Math.random()<.5?185:285});
+ }
+ function burst(x,y,color){for(let i=0;i<12;i++)particles.push({x,y,vx:(Math.random()-.5)*190,vy:(Math.random()-.5)*190,life:.5,color});}
+ function loop(now){
+   if(!running)return;const dt=Math.min((now-last)/1000,.032);last=now;
+   score+=Math.floor(dt*10);level=1+Math.floor(score/100);scoreEl.textContent=score;levelEl.textContent=level;
+   if(keys.arrowleft||keys.a)player.targetX-=330*dt;if(keys.arrowright||keys.d)player.targetX+=330*dt;
+   player.targetX=Math.max(18,Math.min(W-18,player.targetX));player.x+=(player.targetX-player.x)*Math.min(1,dt*12);
+   spawn+=dt;if(spawn>Math.max(.28,.82-level*.045)){spawn=0;spawnObstacle();}
+   obstacles.forEach(o=>o.y+=o.speed*dt);
+   obstacles=obstacles.filter(o=>o.y<H+60);
+   for(const o of obstacles){if(o.x<player.x+player.w/2-5&&o.x+o.w>player.x-player.w/2+5&&o.y<player.y+player.h/2-5&&o.y+o.h>player.y-player.h/2+5){burst(player.x,player.y,'#8df7ff');end();return;}}
+   particles.forEach(p=>{p.x+=p.vx*dt;p.y+=p.vy*dt;p.life-=dt;});particles=particles.filter(p=>p.life>0);
+   draw();requestAnimationFrame(loop);
+ }
+ function draw(){
+   ctx.clearRect(0,0,W,H);
+   ctx.strokeStyle='#26345c';ctx.lineWidth=1;
+   for(let x=0;x<W;x+=36){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke();}
+   for(let y=0;y<H;y+=36){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}
+   obstacles.forEach(o=>{ctx.save();ctx.shadowBlur=18;ctx.shadowColor=`hsl(${o.hue} 100% 60%)`;ctx.fillStyle=`hsl(${o.hue} 95% 62%)`;rounded(o.x,o.y,o.w,o.h,7);ctx.restore();});
+   particles.forEach(p=>{ctx.globalAlpha=Math.max(0,p.life*2);ctx.fillStyle=p.color;ctx.fillRect(p.x,p.y,4,4);ctx.globalAlpha=1;});
+   ctx.save();ctx.shadowBlur=22;ctx.shadowColor='#00eaff';ctx.fillStyle='#8df7ff';
+   ctx.beginPath();ctx.moveTo(player.x,player.y-player.h/2);ctx.lineTo(player.x+player.w/2,player.y+player.h/2);ctx.lineTo(player.x,player.y+player.h/3);ctx.lineTo(player.x-player.w/2,player.y+player.h/2);ctx.closePath();ctx.fill();
+   ctx.restore();
+ }
+ draw();
+})();
+</script>
+</body>
+</html>
